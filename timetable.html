@@ -107,16 +107,16 @@
     font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;background:#f7f8f3;resize:vertical
   }
   .flow__title{font-size:12px;color:var(--brand);font-weight:600;letter-spacing:.04em;margin:0 0 10px}
-  details.pc{
+  details{
     margin:18px 0 4px;border-top:1px solid var(--line);padding-top:14px;
   }
-  details.pc summary{
+  details summary{
     font-size:13px;color:var(--ink2);cursor:pointer;list-style:none;padding:2px 0;
   }
-  details.pc summary::-webkit-details-marker{display:none}
-  details.pc summary:before{content:'▸ ';color:var(--brand)}
-  details.pc[open] summary:before{content:'▾ '}
-  details.pc[open]{padding-bottom:4px}
+  details summary::-webkit-details-marker{display:none}
+  details summary:before{content:'▸ ';color:var(--brand)}
+  details[open] summary:before{content:'▾ '}
+  details[open]{padding-bottom:4px}
   .row{display:flex;gap:10px;margin-top:10px}
   .row .btn{flex:1;text-align:center}
   .kv{display:flex;padding:9px 0;border-bottom:1px solid var(--line);font-size:14px}
@@ -173,16 +173,26 @@
   <div class="hint">只需要做一次。你的学号和密码不会经过任何服务器。</div>
   <div class="hint">课表只存在你这台手机的浏览器里，别人打开这个网址看到的是空白页；页面里的「看示例」用的是一份虚构课表。</div>
 
-  <div class="flow__title">手机上（推荐）</div>
-  <div class="step"><i>1</i><div>手机浏览器打开 <code>jwgl.hbust.edu.cn</code>，进「我的课表 → 学期理论课表」，看到那张整周的表格。</div></div>
-  <div class="step"><i>2</i><div>长按表格，出现选择手柄后拖到盖住整张表，点「复制」。</div></div>
-  <div class="step"><i>3</i><div>回到本页，粘到下面框里，点「解析并导入」。</div></div>
+  <div class="flow__title">手机上：上传课表文件（推荐）</div>
+  <div class="step"><i>1</i><div>手机浏览器打开 <code>jwgl.hbust.edu.cn</code>，进「我的课表 → 学期理论课表」。</div></div>
+  <div class="step"><i>2</i><div>点浏览器右下角/右上角菜单，选<b>「保存网页」</b>（有的叫「下载网页」「保存页面」）。如果页面有「导出 / 打印」按钮，导出成 Excel 更好。</div></div>
+  <div class="step"><i>3</i><div>回到本页，点下面的按钮，选刚存下的那个文件。</div></div>
 
-  <textarea id="paste" placeholder="把教务系统里复制出来的课表粘到这里"></textarea>
-  <div class="row">
-    <button class="btn" onclick="parsePaste()">解析并导入</button>
-  </div>
-  <div class="hint" id="pasteMsg" style="margin-top:8px;min-height:16px"></div>
+  <input type="file" id="file" accept=".html,.htm,.xls,.xlsx,.txt,.csv" style="display:none" onchange="pickFile(this)">
+  <button class="btn" style="width:100%" onclick="document.getElementById('file').click()">选择课表文件</button>
+  <div class="hint" id="fileMsg" style="margin-top:8px;min-height:16px"></div>
+  <div class="hint">支持教务系统保存下来的网页（.html）、导出的 Excel（.xls / .xlsx），也可以直接选一个存了课表文字的 .txt。</div>
+
+  <details>
+    <summary>或者：复制文字粘进来</summary>
+    <div class="step"><i>1</i><div>在教务系统课表页长按表格，拖手柄盖住整张表，点「复制」。</div></div>
+    <div class="step"><i>2</i><div>粘到下面框里，点「解析并导入」。</div></div>
+    <textarea id="paste" placeholder="把教务系统里复制出来的课表粘到这里"></textarea>
+    <div class="row">
+      <button class="btn soft" onclick="parsePaste()">解析并导入</button>
+    </div>
+    <div class="hint" id="pasteMsg" style="margin-top:8px;min-height:16px"></div>
+  </details>
 
   <details class="pc">
     <summary>用电脑的同学：拖个书签，以后点一下就能更新</summary>
@@ -457,6 +467,135 @@ function parsePastedText(raw){
     }
   });
   return courses;
+}
+
+/* ---------- 从文件导入：网页 / Excel / 文本 ---------- */
+function decodeBytes(buf){
+  // 教务系统是 GBK，先按 UTF-8 解，出现乱码再按 GBK 解一次
+  var utf8 = new TextDecoder('utf-8').decode(buf);
+  if(utf8.indexOf('\uFFFD') < 0) return utf8;
+  try{ return new TextDecoder('gbk').decode(buf); }catch(e){ return utf8; }
+}
+
+function cellText(el){
+  var h = el.innerHTML || '';
+  h = h.replace(/<br\s*\/?>/gi, ' ').replace(/<\/(div|p|span|td)>/gi, ' ');
+  h = h.replace(/<[^>]+>/g, '');
+  h = h.replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&').replace(/&lt;/gi, '<').replace(/&gt;/gi, '>');
+  return h.replace(/\s+/g, ' ').replace(/^\s+|\s+$/g, '');
+}
+
+/* 一张 8 列的二维表 → 课程（第 0 列是节次，1..7 是周一到周日） */
+function coursesFromGrid(grid){
+  var courses = [];
+  (grid || []).forEach(function(cells){
+    if(!cells || cells.length < 8) return;
+    var label = String(cells[0] == null ? '' : cells[0]).replace(/\s+/g, '');
+    var sm = label.match(/(\d+)\s*-\s*(\d+)\s*节/);
+    if(!sm) return;
+    var start = +sm[1], span = +sm[2] - +sm[1] + 1;
+    for(var d=1; d<=7; d++){
+      var txt = String(cells[d] == null ? '' : cells[d]).replace(/\s+/g,' ').trim();
+      if(!txt) continue;
+      txt.split(/-{5,}/).forEach(function(block){
+        var c = parseBlock(block, d, start, span);
+        if(c && c.w.length) courses.push(c);
+      });
+    }
+  });
+  return courses;
+}
+
+function gridFromHtml(html){
+  var doc = new DOMParser().parseFromString(html, 'text/html');
+  var best = [];
+  Array.prototype.forEach.call(doc.querySelectorAll('table'), function(tb){
+    var grid = [];
+    Array.prototype.forEach.call(tb.querySelectorAll('tr'), function(tr){
+      var cells = Array.prototype.map.call(tr.querySelectorAll('td'), cellText);
+      if(cells.length) grid.push(cells);
+    });
+    var cs = coursesFromGrid(grid);
+    if(cs.length > best.length) best = cs;
+  });
+  return best;
+}
+
+function loadScript(src, cb){
+  var s = document.createElement('script');
+  s.src = src; s.onload = cb; s.onerror = function(){ cb(new Error('load fail')); };
+  document.head.appendChild(s);
+}
+
+function readXlsx(file, done){
+  function run(){
+    var fr = new FileReader();
+    fr.onload = function(){
+      try{
+        var wb = XLSX.read(new Uint8Array(fr.result), {type:'array'});
+        var best = [];
+        wb.SheetNames.forEach(function(name){
+          var rows = XLSX.utils.sheet_to_json(wb.Sheets[name], {header:1, raw:false, defval:''});
+          var cs = coursesFromGrid(rows.map(function(r){
+            return r.map(function(c){ return String(c == null ? '' : c).replace(/\s+/g,' ').trim(); });
+          }));
+          if(cs.length > best.length) best = cs;
+        });
+        done(null, best);
+      }catch(e){ done(e); }
+    };
+    fr.readAsArrayBuffer(file);
+  }
+  if(window.XLSX) run();
+  else loadScript('https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js', function(err){
+    if(err || !window.XLSX) done(err || new Error('no xlsx'));
+    else run();
+  });
+}
+
+function finishImport(courses, msgEl, srcLabel){
+  if(!courses || !courses.length){
+    msgEl.style.color = '#b3423a';
+    msgEl.textContent = '这个文件里没找到课表表格。确认存的是「学期理论课表」那一页，不是首页或成绩页。';
+    return;
+  }
+  store = { name:'', sid:'', courses: courses };
+  save(); render();
+  msgEl.style.color = '#2f7d4f';
+  msgEl.textContent = '已从' + srcLabel + '导入 ' + courses.length + ' 段课，正在打开…';
+  setTimeout(function(){
+    closeImport();
+    msgEl.textContent = '';
+    scrollToToday();
+  }, 600);
+}
+
+function pickFile(input){
+  var f = input.files && input.files[0];
+  if(!f) return;
+  var msg = document.getElementById('fileMsg');
+  msg.style.color = 'var(--ink3)';
+  msg.textContent = '正在读取 ' + f.name + ' …';
+
+  if(/\.xlsx$/i.test(f.name)){
+    readXlsx(f, function(err, courses){
+      if(err){ msg.style.color = '#b3423a'; msg.textContent = '这个 Excel 读不出来，试试在教务系统里「导出」成 .xls 或直接保存网页。'; return; }
+      finishImport(courses, msg, ' Excel ');
+    });
+    return;
+  }
+
+  var fr = new FileReader();
+  fr.onload = function(){
+    var text = decodeBytes(fr.result);
+    var courses = /<table/i.test(text) ? gridFromHtml(text) : parsePastedText(text);
+    finishImport(courses, msg, '文件');
+  };
+  fr.onerror = function(){
+    msg.style.color = '#b3423a';
+    msg.textContent = '文件读不出来，换一个文件试试。';
+  };
+  fr.readAsArrayBuffer(f);
 }
 
 function parsePaste(){
