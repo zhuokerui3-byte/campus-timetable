@@ -631,11 +631,14 @@ function demo(){
     '下午5-6节 14:30-16:10\t体育Ⅰ 赵磊 1-16(周)[05-06节] 体育馆\t\t中国近现代史纲要 刘敏 1-9(周)[05-06节] 综合楼401 --------------------- 中国近现代史纲要 刘敏 10-12(周)[05-06节] 综合楼402\t计算机基础 王强 1-12(周)[05-06节] 实验楼305\t',
     '下午7-8节 16:20-18:00\t\t大学物理 陈静 2-15(周)[07-08节] 实验楼201\t\t体育Ⅰ 赵磊 1-16(周)[07-08节] 体育馆\t'
   ].join('\n');
-  var box = document.getElementById('paste');
-  if(!box) return;
-  if(store && store.courses && store.courses.length && !confirm('看示例会覆盖你现在的课表，继续吗？')) return;
-  box.value = sampleText;
-  parsePaste();
+  if(store && store.courses && store.courses.length && !confirm('看示例只是临时预览，不会动你已保存的课表，刷新页面就回来。继续吗？')) return;
+  var courses = parsePastedText(sampleText);
+  if(!courses.length){ alert('示例解析失败'); return; }
+  // 只改内存，不写 localStorage —— 你自己的课表原样保留
+  store = { name:'', sid:'', courses: courses };
+  render(); closeImport(); scrollToToday();
+  var who = document.getElementById('who');
+  if(who) who.textContent = '示例数据（临时预览，刷新就回到你自己的课表）';
 }
 
 /* ================= 存取 ================= */
